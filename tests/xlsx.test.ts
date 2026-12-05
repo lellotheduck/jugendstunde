@@ -51,3 +51,20 @@ describe('Google-Werte', () => {
     expect(googleCell('  ')).toMatchObject({ kind: 'empty' })
   })
 })
+
+describe('Umstellung Admin', () => {
+  it('trägt Admin nur bei Themen mit Bibelstellen ohne Namen ein', async () => {
+    const { fillAdmin } = await import('../worker/migrations')
+    const { readSheet, writeCells } = await import('../worker/xlsx')
+    const s = readSheet(file)
+    // Zeile 4: Bibelstellen ohne Namen; Zeile 2 hat Namen + Bibelstellen
+    const prepared = writeCells(file, s.path, [{ row: 4, col: 7, value: 'Psalm 1' }])
+    const r = fillAdmin(prepared)
+    expect(r.count).toBe(1)
+    const t = fromRows(readSheet(r.bytes).name, readSheet(r.bytes).rows).topics
+    expect(t.find((x) => x.row === 4)?.name).toBe('Admin')
+    expect(t.find((x) => x.row === 2)?.name).toBe('Salome Töws')
+    expect(t.find((x) => x.row === 3)?.name).toBe('Elias Unger')
+    expect(fillAdmin(r.bytes).count).toBe(0)
+  })
+})

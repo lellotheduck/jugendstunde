@@ -8,6 +8,7 @@ import { DurableObject } from 'cloudflare:workers'
 import seed from './seed/Themen_2026.xlsx'
 import type { Env } from './env'
 import type { FileStore } from './onedrive'
+import { fillAdmin } from './migrations'
 
 export class SheetStore extends DurableObject<Env> {
   private async current(): Promise<{ bytes: Uint8Array; etag: string }> {
@@ -17,6 +18,16 @@ export class SheetStore extends DurableObject<Env> {
       bytes = new Uint8Array(seed)
       etag = 'seed'
       await this.ctx.storage.put({ xlsx: bytes, etag })
+    }
+    // einmalig: Themen, bei denen schon Bibelstellen stehen, als erledigt von "Admin" markieren
+    if (!(await this.ctx.storage.get('migr:admin-v1'))) {
+      const r = fillAdmin(bytes, this.env.SHEET_NAME)
+      if (r.count) {
+        bytes = r.bytes
+        etag = 'm1' + Date.now().toString(36)
+        await this.ctx.storage.put({ xlsx: bytes, etag })
+      }
+      await this.ctx.storage.put('migr:admin-v1', r.count || -1)
     }
     return { bytes, etag: etag ?? '0' }
   }
