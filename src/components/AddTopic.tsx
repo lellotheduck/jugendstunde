@@ -7,16 +7,22 @@ const deToIso = (v: string) => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
 }
 
-/** Neues Thema als Zeile unten in der Tabelle anhängen */
+/** Neues Thema als Zeile unten in der Tabelle anhängen – oder ein vorhandenes ändern (topic gesetzt) */
 export function AddTopic(props: {
   state: StateDTO
   me: string
+  topic?: TopicDTO
   onClose: () => void
-  onAdded: (t: TopicDTO | undefined, saved: 'sheet' | 'pending') => void
+  onAdded: (t: TopicDTO | undefined, saved: 'sheet' | 'pending', oldKey?: string) => void
   onError: (e: unknown) => void
 }) {
-  const { state: s } = props
-  const initial = () => s.columns.map((c) => (c.kind === 'date' ? deToIso(c.last) : ''))
+  const { state: s, topic } = props
+  const editing = !!topic
+  const initial = () =>
+    s.columns.map((c, i) => {
+      const v = topic ? topic.cells[i] ?? '' : c.kind === 'date' ? c.last : ''
+      return c.kind === 'date' ? deToIso(v) || (topic ? v : '') : v
+    })
   const [values, setValues] = useState<string[]>(initial)
   const [busy, setBusy] = useState(false)
   const [count, setCount] = useState(0)
@@ -26,8 +32,8 @@ export function AddTopic(props: {
   const save = async (again: boolean) => {
     setBusy(true)
     try {
-      const r = await api.add(props.me, values)
-      props.onAdded(r.topic, r.saved)
+      const r = topic ? await api.edit(topic.key, props.me, values) : await api.add(props.me, values)
+      props.onAdded(r.topic, r.saved, topic?.key)
       setCount((c) => c + 1)
       if (again) {
         // Datum und Gruppenfelder (z. B. Jugendstundenart) stehen lassen, Rest leeren
@@ -50,8 +56,12 @@ export function AddTopic(props: {
           save(false)
         }}
       >
-        <h2>Thema hinzufügen</h2>
-        <p className="muted small">Wird unten in der Tabelle als neue Zeile eingetragen.{count ? ` (${count} hinzugefügt)` : ''}</p>
+        <h2>{editing ? 'Thema bearbeiten' : 'Thema hinzufügen'}</h2>
+        <p className="muted small">
+          {editing
+            ? 'Die Änderungen werden direkt in der Tabelle gespeichert. Name und Bibelstellen bleiben erhalten.'
+            : `Wird unten in der Tabelle als neue Zeile eingetragen.${count ? ` (${count} hinzugefügt)` : ''}`}
+        </p>
         {s.columns.map((c, i) => (
           <label key={i}>
             <span>{c.label}</span>
@@ -81,9 +91,11 @@ export function AddTopic(props: {
           <button type="button" disabled={busy} onClick={props.onClose}>
             {count ? 'Fertig' : 'Abbrechen'}
           </button>
-          <button type="button" disabled={busy || !values.some(Boolean)} onClick={() => save(true)}>
-            + weiteres
-          </button>
+          {!editing && (
+            <button type="button" disabled={busy || !values.some(Boolean)} onClick={() => save(true)}>
+              + weiteres
+            </button>
+          )}
           <button className="primary" type="submit" disabled={busy || !values.some(Boolean)}>
             {busy ? 'Speichere …' : 'Speichern'}
           </button>

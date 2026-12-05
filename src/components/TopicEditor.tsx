@@ -13,6 +13,7 @@ export function TopicEditor(props: {
   onReleased: (t: TopicDTO | undefined) => void
   onError: (e: unknown) => void
   savedText: (saved: 'sheet' | 'pending', ok: string) => string
+  onEditInfo: () => void
 }) {
   const { topic: t, state: s, me } = props
   const done = !!t.refs
@@ -123,6 +124,10 @@ export function TopicEditor(props: {
             </div>
           ))}
         </dl>
+
+        <button className="link small edit-info" onClick={props.onEditInfo}>
+          ✏️ Angaben bearbeiten (Datum, Name …)
+        </button>
 
         <h2>{s.refsHeader.replace(/\s*\(.*\)\s*$/, '') || 'Bibelstellen'}</h2>
         {mine ? (

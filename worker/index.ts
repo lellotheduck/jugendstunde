@@ -37,6 +37,8 @@ interface Pending {
   refs?: string
   /** neues Thema (A–F), noch nicht in der Tabelle */
   add?: string[]
+  /** geänderte Angaben A–F (Datum als JJJJ-MM-TT) */
+  edit?: string[]
   ts: number
 }
 
@@ -140,8 +142,7 @@ async function applyChanges(
         const row = nextRow++
         p.add.forEach((value, col) => {
           if (!value) return
-          const type = table.colKinds[col] === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'date' : table.colKinds[col] === 'number' ? 'number' : 'text'
-          updates.push({ row, col, value, type, check: col === 0 ? Array(INFO_COLS).fill('') : undefined })
+          updates.push({ row, col, value, type: cellType(table, col, value), check: col === 0 ? Array(INFO_COLS).fill('') : undefined })
         })
         t = pendingTopic(key, p.add.map((v, i) => (table.colKinds[i] === 'date' ? isoToDe(v) : v)), row)
         added.push(t)
@@ -151,6 +152,12 @@ async function applyChanges(
         continue
       }
       const check = p.add ? undefined : t.cells
+      if (p.edit) {
+        p.edit.forEach((value, col) => {
+          const now = table.colKinds[col] === 'date' ? isoToDe(value) : value
+          if (now !== t!.cells[col]) updates.push({ row: t!.row, col, value, type: cellType(table, col, value), check })
+        })
+      }
       if (p.name !== undefined && p.name !== t.name) updates.push({ row: t.row, col: NAME_COL, value: p.name, check })
       if (p.refs !== undefined && p.refs !== t.refs) updates.push({ row: t.row, col: REFS_COL, value: p.refs, check })
     }
@@ -166,12 +173,17 @@ async function applyChanges(
     // neuen Stand zurückgeben
     const fresh = [...table.topics, ...added].map((t) => {
       const p = all.get(t.key)
-      return p ? { ...t, name: p.name ?? t.name, refs: p.refs ?? t.refs } : t
+      return p
+        ? { ...t, cells: p.edit ? p.edit.map((v, i) => (table.colKinds[i] === 'date' ? isoToDe(v) : v)) : t.cells, name: p.name ?? t.name, refs: p.refs ?? t.refs }
+        : t
     })
     return { saved: 'sheet', table: { ...table, topics: fresh }, pending: new Map() }
   }
   throw new HttpError(409, 'Die Tabelle wurde gerade mehrfach gleichzeitig geändert. Bitte noch einmal versuchen.')
 }
+
+const cellType = (table: TopicTable, col: number, value: string): CellUpdate['type'] =>
+  table.colKinds[col] === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'date' : table.colKinds[col] === 'number' ? 'number' : 'text'
 
 const isoToDe = (v: string) => {
   const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/)
@@ -291,6 +303,23 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
       if (refs.length) await env.DATA.put('draft:' + key, JSON.stringify(refs))
       else await env.DATA.delete('draft:' + key)
       return json({ ok: true })
+    }
+    case '/api/edit': {
+      const cells = Array.from({ length: INFO_COLS }, (_, i) => String(body.cells?.[i] ?? '').trim().slice(0, 500))
+      if (!cells.some(Boolean)) throw new HttpError(400, 'Bitte mindestens ein Feld ausfüllen.')
+      let row = 0
+      const r = await applyChanges(env, new Map([[key, { edit: cells, ts: Date.now() }]]), (table, pending) => {
+        row = effective(table, pending, key).row
+      })
+      if (r.saved === 'pending') return reply(r)
+      // nach der Änderung hat das Thema einen neuen Schlüssel (aus A–F): Entwurf mitnehmen
+      const fresh = (await load(env)).table.topics.find((x) => x.row === row)
+      const draft = await env.DATA.get<string[]>('draft:' + key, 'json')
+      if (fresh && fresh.key !== key && draft) {
+        await env.DATA.put('draft:' + fresh.key, JSON.stringify(draft))
+        await env.DATA.delete('draft:' + key)
+      }
+      return json({ ok: true, saved: r.saved, topic: fresh && toDTO(fresh, undefined, draft ?? undefined), oldKey: key })
     }
     case '/api/finish': {
       const refs = (body.refs ?? []).map(String).filter(Boolean)

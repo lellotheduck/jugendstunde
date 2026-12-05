@@ -29,6 +29,7 @@ export default function App() {
   const [choosingName, setChoosingName] = useState(false)
   const [personFilter, setPersonFilter] = useState('')
   const [adding, setAdding] = useState(false)
+  const [changing, setChanging] = useState<TopicDTO | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -125,8 +126,53 @@ export default function App() {
     )
 
   const editing = editKey ? topics.find((t) => t.key === editKey) : undefined
+  const toastEl = (
+    <>
+      {toast && (
+        <div className={`toast ${toast.kind ?? ''}`} role="status">
+          <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              onClick={() => {
+                toast.action!.run()
+                setToast(null)
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  )
+
+  const changeForm = (
+    <>
+      {changing && state && (
+        <AddTopic
+          state={state}
+          me={me}
+          topic={changing}
+          onClose={() => setChanging(null)}
+          onAdded={(t, saved, oldKey) => {
+            if (t && oldKey) {
+              setState((s) => (s ? { ...s, topics: s.topics.map((x) => (x.key === oldKey ? t : x)) } : s))
+              setEditKey((k) => (k === oldKey ? t.key : k))
+              setOpenKey((k) => (k === oldKey ? t.key : k))
+            }
+            setToast({ text: savedText(saved, 'Änderungen gespeichert'), kind: saved === 'sheet' ? 'ok' : 'warn' })
+          }}
+          onError={fail}
+        />
+      )}
+    </>
+  )
+
   if (editing && state)
     return (
+      <>
+      {changeForm}
+      {toastEl}
       <TopicEditor
         topic={editing}
         state={state}
@@ -143,7 +189,9 @@ export default function App() {
         }}
         onError={fail}
         savedText={savedText}
+        onEditInfo={() => setChanging(editing)}
       />
+      </>
     )
 
   const people = [...new Set(topics.map((t) => t.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'))
@@ -218,6 +266,9 @@ export default function App() {
                 <button className="primary wide" disabled={busy === t.key} onClick={() => claim(t)}>
                   {busy === t.key ? 'Wird eingetragen …' : '🎧 Ich höre das nach'}
                 </button>
+                <button className="wide subtle edit-btn" onClick={() => setChanging(t)}>
+                  ✏️ Angaben bearbeiten
+                </button>
               </TopicCard>
             )} />
             {!open.length && <p className="empty">🎉 Alle Themen sind vergeben.</p>}
@@ -284,12 +335,16 @@ export default function App() {
                     🎧 Ich höre das nach
                   </button>
                 )}
+                <button className="wide subtle edit-btn" onClick={() => setChanging(t)}>
+                  ✏️ Angaben bearbeiten
+                </button>
               </TopicCard>
             )} />
           </>
         )}
       </main>
 
+      {changeForm}
       {adding && state && (
         <AddTopic
           state={state}
@@ -303,21 +358,7 @@ export default function App() {
         />
       )}
 
-      {toast && (
-        <div className={`toast ${toast.kind ?? ''}`} role="status">
-          <span>{toast.text}</span>
-          {toast.action && (
-            <button
-              onClick={() => {
-                toast.action!.run()
-                setToast(null)
-              }}
-            >
-              {toast.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      {toastEl}
     </div>
   )
 }

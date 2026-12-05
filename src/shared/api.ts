@@ -52,4 +52,6 @@ export interface SaveResult {
   /** 'sheet' = direkt gespeichert, 'pending' = wird nachgetragen, sobald die Tabelle frei ist */
   saved: 'sheet' | 'pending'
   topic?: TopicDTO
+  /** bei Änderungen: bisheriger Schlüssel des Themas */
+  oldKey?: string
 }

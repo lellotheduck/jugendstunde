@@ -37,4 +37,5 @@ export const api = {
   draft: (key: string, name: string, refs: string[]) => call<{ ok: true }>('/api/draft', { key, name, refs }),
   finish: (key: string, name: string, refs: string[]) => call<SaveResult>('/api/finish', { key, name, refs }),
   add: (name: string, cells: string[]) => call<SaveResult>('/api/add', { name, cells }),
+  edit: (key: string, name: string, cells: string[]) => call<SaveResult>('/api/edit', { key, name, cells }),
 }

@@ -154,3 +154,5 @@ a.chip {
   display: inline-flex; align-items: center; min-height: 34px; padding: 5px 12px; border-radius: 999px; font-size: 14px;
   background: var(--panel2); border: 1px solid var(--line); color: var(--text); text-decoration: none;
 }
+.edit-btn { margin-top: 6px; min-height: 38px; font-size: 14px; }
+.edit-info { align-self: flex-start; margin: 2px 2px 0; }
