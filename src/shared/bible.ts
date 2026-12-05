@@ -111,7 +111,43 @@ export function findBook(text: string): Book | undefined {
   if (k.replace(/^\d/, '').length < 2) return undefined
   const hits = new Set<Book>()
   for (const [key, b] of EXACT) if (key.startsWith(k)) hits.add(b)
-  return hits.size === 1 ? [...hits][0] : undefined
+  if (hits.size === 1) return [...hits][0]
+  if (hits.size) return undefined
+  return fuzzyBook(k)
+}
+
+/** Tippfehler im ausgeschriebenen Namen verzeihen ("Korinter", "Jokubus", "Phillipper") */
+function fuzzyBook(k: string): Book | undefined {
+  const num = k.match(/^\d/)?.[0] ?? ''
+  const word = k.slice(num.length)
+  if (word.length < 5) return undefined
+  const max = word.length >= 7 ? 2 : 1
+  let best: Book | undefined
+  let bestD = Infinity
+  let tie = false
+  for (const b of BOOKS) {
+    const bk = bookKey(b.name)
+    const bNum = bk.match(/^\d/)?.[0] ?? ''
+    if (bNum !== num) continue
+    const d = distance(word, bk.slice(bNum.length))
+    if (d < bestD) [best, bestD, tie] = [b, d, false]
+    else if (d === bestD) tie = true
+  }
+  return best && bestD <= max && !tie ? best : undefined
+}
+
+function distance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0]
+    prev[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j]
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1))
+      diag = tmp
+    }
+  }
+  return prev[b.length]
 }
 
 /** Vorschläge für die Eingabe (Buchanfang) */
