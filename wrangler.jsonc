@@ -14,7 +14,8 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/auth/*"]
   },
-  "kv_namespaces": [{ "binding": "DATA", "id": "5bf55945b56a45fb8f27e3f28c263a8f" }],
+  // KV-Speicher für Entwürfe: wird beim ersten Deploy automatisch im eigenen Cloudflare-Konto angelegt
+  "kv_namespaces": [{ "binding": "DATA" }],
   "vars": {
     "EXCEL_SHARE_URL": "https://1drv.ms/x/c/0ac49091521e6b8e/IQDntG7JHwL0S792AJFgU5T_AR9BClCLNMGAJ3LDKGVPTDs"
   },

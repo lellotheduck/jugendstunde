@@ -59,7 +59,7 @@ Ist die Tabelle gerade blockiert, merkt sich die App die Änderung (⏳) und tr�
 | `APP_CODE` | *optional*: Zugangscode, den alle einmal eingeben müssen (sonst kann jeder mit dem Link eintragen) |
 
 4. Noch einmal **Bereitstellen** – fertig. Die App läuft unter `https://jugendstunde.<konto>.workers.dev`.
-   Jeder Push auf GitHub wird automatisch veröffentlicht. Der KV-Speicher `jugendstunde-data` (für Entwürfe) ist schon angelegt.
+   Jeder Push auf GitHub wird automatisch veröffentlicht. Der KV-Speicher für Entwürfe wird beim ersten Deploy automatisch angelegt.
 
 Nach Änderungen am Google-Skript: **Bereitstellen → Bereitstellungen verwalten → ✏️ → Version: Neue Version** (die URL bleibt gleich).
 
