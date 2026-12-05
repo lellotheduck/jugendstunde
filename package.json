@@ -1,0 +1,30 @@
+{
+  "name": "jugendstunde",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Jugendstunden-Themen nachhören und Bibelstellen eintragen – Abgleich mit der Excel-Tabelle in OneDrive",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && tsc --noEmit -p worker && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "worker:dev": "npm run build && wrangler dev --local"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  }
+}

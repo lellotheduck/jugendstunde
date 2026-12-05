@@ -1,0 +1,23 @@
+// Cloudflare Workers: App aus dist ausliefern, /api/* und /auth/* gehen an den Worker.
+// "name" muss dem Namen des Workers im Cloudflare-Dashboard entsprechen.
+// Geheimnisse (MS_CLIENT_ID, MS_CLIENT_SECRET, ADMIN_KEY, optional APP_CODE) im Dashboard eintragen:
+// Settings → Variables and Secrets. Siehe README.
+{
+  "name": "jugendstunde",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "keep_vars": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "kv_namespaces": [{ "binding": "DATA", "id": "5bf55945b56a45fb8f27e3f28c263a8f" }],
+  "vars": {
+    "EXCEL_SHARE_URL": "https://1drv.ms/x/c/0ac49091521e6b8e/IQDntG7JHwL0S792AJFgU5T_AR9BClCLNMGAJ3LDKGVPTDs"
+  },
+  // ausstehende Einträge (falls die Datei gerade gesperrt war) regelmäßig nachtragen
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "observability": { "enabled": true }
+}
