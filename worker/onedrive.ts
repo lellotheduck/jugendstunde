@@ -112,4 +112,4 @@ export function devStore(env: Env): FileStore {
   }
 }
 
-export const isConnected = async (env: Env) => env.DEV_MODE === '1' || !!(await env.DATA.get('ms:refresh'))
+

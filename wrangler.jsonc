@@ -1,7 +1,8 @@
 // Cloudflare Workers: App aus dist ausliefern, /api/* und /auth/* gehen an den Worker.
 // "name" muss dem Namen des Workers im Cloudflare-Dashboard entsprechen.
-// Geheimnisse (MS_CLIENT_ID, MS_CLIENT_SECRET, ADMIN_KEY, optional APP_CODE) im Dashboard eintragen:
-// Settings → Variables and Secrets. Siehe README.
+// Im Dashboard eintragen (Settings → Variables and Secrets), siehe README:
+//   GOOGLE_SCRIPT_URL (Web-App-Adresse des Google-Skripts), GOOGLE_TOKEN (Passwort aus dem Skript), optional APP_CODE.
+// Ohne GOOGLE_SCRIPT_URL wird stattdessen die OneDrive-Excel (EXCEL_SHARE_URL) benutzt.
 {
   "name": "jugendstunde",
   "main": "worker/index.ts",

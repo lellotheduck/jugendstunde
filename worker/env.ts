@@ -1,7 +1,11 @@
 export interface Env {
   ASSETS: Fetcher
   DATA: KVNamespace
-  /** Freigabelink der Excel-Datei in OneDrive */
+  /** Google Tabelle: Adresse der Web-App aus google/Code.gs (…/exec) */
+  GOOGLE_SCRIPT_URL?: string
+  /** Passwort, das auch oben im Google-Skript steht */
+  GOOGLE_TOKEN?: string
+  /** Freigabelink der Excel-Datei in OneDrive (nur ohne Google) */
   EXCEL_SHARE_URL?: string
   /** Tabellenblatt (leer = erstes sichtbares) */
   SHEET_NAME?: string

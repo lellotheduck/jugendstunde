@@ -1,66 +1,76 @@
 # ✝︎ Jugendstunde – Nachhören
 
 Web-App, mit der die Jugend die Themen der Jugendstunden unter sich aufteilt, nachhört und die genannten
-**Bibelstellen** einträgt. Alles landet direkt in der **Excel-Tabelle in OneDrive**:
+**Bibelstellen** einträgt. Alles landet direkt in der **Google Tabelle** – du kannst dort gleichzeitig live mitarbeiten.
+Wer die App benutzt, muss sich **nirgends anmelden**.
 
 | Spalte | Inhalt |
 |---|---|
-| A–F | Infos zum Thema (werden nur gelesen) |
-| G | Name, wer das Thema nachhört – wird eingetragen, sobald jemand „Ich höre das nach“ tippt |
-| H | Bibelstellen – wird eingetragen, wenn man „Abschließen“ tippt |
+| A–F | Datum, Dateiname, Jugendstundenart, Bezeichnung, Name Beitrag, Themen bezeichnung (werden nur gelesen) |
+| G | **Nachgehört von** – wird eingetragen, sobald jemand „Ich höre das nach“ tippt |
+| H | **Bibelstelle** – wird eingetragen, wenn man „Abschließen“ tippt |
+| I | Bemerkung (wird in der App angezeigt) |
 
 ## So funktioniert's
 
 1. App öffnen, **Namen wählen** (wird auf dem Gerät gemerkt).
-2. **Offen**: alle Themen, die noch niemand hat. Thema antippen → **🎧 Ich höre das nach** → der Name steht sofort in Spalte G.
+2. **Offen**: alle Themen ohne Namen und ohne Bibelstellen, nach Datum gruppiert. Thema antippen → **🎧 Ich höre das nach** → der Name steht sofort in Spalte G.
 3. **Meine**: eigene Themen. Antippen → Bibelstellen eintragen. Abkürzungen gehen, sie werden automatisch ausgeschrieben:
    `joh 3,16` → *Johannes 3,16*, `1kor 13 4-7` → *1. Korinther 13,4-7*, `Gen 1,1` → *1. Mose 1,1*, `Ps 23` → *Psalm 23*.
    Mehrere auf einmal mit `;` trennen. Falsche Kapitel (z. B. Johannes 30) werden angemeckert.
    Der Entwurf wird automatisch gespeichert (auch für andere Geräte).
 4. **✓ Abschließen** → die Stellen kommen in Spalte H, z. B. `Johannes 3,16; Römer 8,28`. Später ändern geht auch.
-5. **Alle**: Überblick, wer was hat, und was fertig ist.
+5. **Alle**: Überblick, wer was hat und was fertig ist.
+6. **＋ Thema hinzufügen** (unter „Offen“ ganz unten oder bei „Alle“): neue Zeile unten in der Tabelle, mit Vorschlägen
+   für Jugendstundenart und Bezeichnung. Mit „+ weiteres“ bleiben Datum und Jugendstundenart für den nächsten Eintrag stehen.
+   Neue Themen kannst du natürlich auch direkt in der Google Tabelle eintragen.
 
-Ist die Excel-Datei gerade gesperrt, merkt sich die App die Änderung (⏳) und trägt sie automatisch nach (alle 10 Minuten).
-Die Formatierung der Tabelle bleibt erhalten; die App ändert nur die Zellen in G und H.
-Die Kopfzeile wird automatisch erkannt. Wer die Tabelle in Excel bearbeitet, sieht die Änderungen der App nach dem Neuladen.
+Ist die Tabelle gerade blockiert, merkt sich die App die Änderung (⏳) und trägt sie automatisch nach (alle 10 Minuten).
 
-## Online stellen – Cloudflare (einmalig)
+## Einrichten (einmalig)
 
-### 1. Worker anlegen
-1. **https://dash.cloudflare.com** → **Workers & Pages → Erstellen → Repository importieren** → Repository `jugendstunde` wählen.
-2. Build-Befehl `npm run build`, Bereitstellungsbefehl `npx wrangler deploy` (Standard), Projektname **`jugendstunde`**.
-3. Die App läuft dann unter `https://jugendstunde.<konto>.workers.dev`. Jeder Push auf GitHub wird automatisch veröffentlicht.
+### 1. Tabelle in Google Drive
+1. Die vorbereitete Datei `Themen_2026_fuer_Google.xlsx` (neue Spalte G „Nachgehört von“) bei **https://drive.google.com**
+   hochladen: **Neu → Datei hochladen**.
+2. Rechtsklick auf die Datei → **Öffnen mit → Google Tabellen**. Dann **Datei → Als Google Tabellen speichern**.
+   Ab jetzt mit dieser Google Tabelle arbeiten (die .xlsx kann gelöscht werden).
+   Wichtig: In Google unter **Datei → Einstellungen** das Gebietsschema **Deutschland** wählen (für das Datumsformat).
 
-Der KV-Speicher `jugendstunde-data` ist schon angelegt und in `wrangler.jsonc` eingetragen.
+### 2. Google-Skript einfügen
+1. In der Google Tabelle: **Erweiterungen → Apps Script**.
+2. Den gesamten Inhalt von [`google/Code.gs`](google/Code.gs) einfügen (vorhandenen Text ersetzen).
+3. In der Zeile `const PASSWORT = 'HIER-EIGENES-PASSWORT'` ein eigenes Passwort eintragen (z. B. zufällige Buchstaben/Zahlen) → **💾 Speichern**.
+4. Oben rechts **Bereitstellen → Neue Bereitstellung** → ⚙︎ Typ **Web-App**
+   · Ausführen als: **Ich** · Zugriff: **Jeder** → **Bereitstellen**.
+5. **Zugriff autorisieren** → dein Google-Konto wählen → bei „Google hat diese App nicht überprüft“ auf
+   **Erweitert → Zu … wechseln (unsicher)** → **Zulassen**. (Das Skript ist deins, es läuft nur in deiner Tabelle.)
+6. Die **Web-App-URL** (endet auf `/exec`) kopieren.
 
-### 2. App bei Microsoft registrieren (damit sie in dein OneDrive schreiben darf)
-1. **https://entra.microsoft.com** (oder portal.azure.com) mit deinem Microsoft-Konto öffnen →
-   **App-Registrierungen → Neue Registrierung**.
-2. Name: `Jugendstunde`. Unterstützte Kontotypen: **„Nur persönliche Microsoft-Konten“**.
-3. Umleitungs-URI: Plattform **Web**, Adresse `https://jugendstunde.<konto>.workers.dev/auth/callback` → **Registrieren**.
-4. Auf der Übersicht die **Anwendungs-ID (Client-ID)** kopieren.
-5. **Zertifikate & Geheimnisse → Neuer geheimer Clientschlüssel** (24 Monate) → den **Wert** kopieren (wird nur einmal angezeigt).
-6. **API-Berechtigungen**: `Files.ReadWrite` und `offline_access` (Microsoft Graph, delegiert) – meist schon über die Anmeldung abgedeckt.
-
-### 3. Geheimnisse in Cloudflare eintragen
-Worker `jugendstunde` → **Einstellungen → Variablen und Geheimnisse → Hinzufügen** (Typ *Geheimnis*):
+### 3. Cloudflare
+1. **https://dash.cloudflare.com** → **Workers & Pages → Erstellen → Repository importieren** → `jugendstunde` wählen
+   (falls es fehlt: GitHub-Berechtigungen bearbeiten und das Repository freigeben).
+2. Build-Befehl `npm run build`, Bereitstellungsbefehl `npx wrangler deploy`, Projektname **`jugendstunde`** → Bereitstellen.
+3. Worker → **Einstellungen → Variablen und Geheimnisse → Hinzufügen** (Typ *Geheimnis*):
 
 | Name | Wert |
 |---|---|
-| `MS_CLIENT_ID` | Client-ID aus Schritt 2.4 |
-| `MS_CLIENT_SECRET` | Geheimer Wert aus Schritt 2.5 |
-| `ADMIN_KEY` | ein selbst ausgedachtes Passwort (nur für dich, zum Verbinden) |
+| `GOOGLE_SCRIPT_URL` | die Web-App-URL aus 2.6 |
+| `GOOGLE_TOKEN` | das Passwort aus 2.3 |
 | `APP_CODE` | *optional*: Zugangscode, den alle einmal eingeben müssen (sonst kann jeder mit dem Link eintragen) |
 
-Optional als Variable: `SHEET_NAME` (Tabellenblatt, sonst das erste), `NAMES` (Namen mit Komma, sonst die Liste unten),
-`EXCEL_SHARE_URL` (anderer Link zur Excel-Datei – steht schon in `wrangler.jsonc`).
+4. Noch einmal **Bereitstellen** – fertig. Die App läuft unter `https://jugendstunde.<konto>.workers.dev`.
+   Jeder Push auf GitHub wird automatisch veröffentlicht. Der KV-Speicher `jugendstunde-data` (für Entwürfe) ist schon angelegt.
 
-### 4. Mit OneDrive verbinden
-`https://jugendstunde.<konto>.workers.dev/auth/login` öffnen → `ADMIN_KEY` eingeben → mit dem Microsoft-Konto anmelden,
-in dessen OneDrive die Tabelle liegt. Danach zeigt die Seite, wie viele Themen gefunden wurden. Fertig – Link teilen!
+Nach Änderungen am Google-Skript: **Bereitstellen → Bereitstellungen verwalten → ✏️ → Version: Neue Version** (die URL bleibt gleich).
 
-Microsoft meldet die App nach 90 Tagen ohne Nutzung ab, und der geheime Schlüssel läuft nach höchstens 24 Monaten ab:
-dann Schritt 2.5/3 bzw. 4 wiederholen.
+<details>
+<summary>Alternative: OneDrive-Excel statt Google Tabelle</summary>
+
+Ohne `GOOGLE_SCRIPT_URL` arbeitet die App direkt mit der Excel-Datei aus `EXCEL_SHARE_URL` (in `wrangler.jsonc`). Dafür:
+App bei **https://entra.microsoft.com** registrieren („Nur persönliche Microsoft-Konten“, Umleitungs-URI (Web)
+`https://jugendstunde.<konto>.workers.dev/auth/callback`, geheimen Clientschlüssel erzeugen), in Cloudflare
+`MS_CLIENT_ID`, `MS_CLIENT_SECRET` und `ADMIN_KEY` eintragen und einmal `/auth/login` öffnen.
+</details>
 
 ## Namen
 
@@ -75,8 +85,9 @@ npm test             # Bibelstellen-Erkennung und Excel lesen/schreiben
 npm run worker:dev   # App + Worker lokal auf http://localhost:8787
 ```
 
-Zum Ausprobieren ohne Microsoft: Datei `.dev.vars` mit `DEV_MODE=1` anlegen, `npm run worker:dev`, dann eine Excel-Datei hochladen:
+Zum Ausprobieren ohne Google/Microsoft: Datei `.dev.vars` mit `DEV_MODE=1` anlegen, `npm run worker:dev`, dann eine Excel-Datei hochladen:
 `curl -X POST --data-binary @tests/fixtures/beispiel.xlsx http://localhost:8787/api/dev/upload`.
 
-Aufbau: `src/` App (React + Vite), `src/shared/bible.ts` Bibelstellen, `worker/` Cloudflare Worker
-(`onedrive.ts` Microsoft Graph, `xlsx.ts` Excel lesen/schreiben, `topics.ts` Themen aus Spalten A–H).
+Aufbau: `src/` App (React + Vite), `src/shared/bible.ts` Bibelstellen, `google/Code.gs` Skript für die Google Tabelle,
+`worker/` Cloudflare Worker (`backends.ts` Google/OneDrive, `onedrive.ts` Microsoft Graph, `xlsx.ts` Excel lesen/schreiben,
+`topics.ts` Themen aus den Spalten).

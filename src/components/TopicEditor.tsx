@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import type { StateDTO, TopicDTO } from '../shared/api'
 import { BOOKS, joinRefs, parseRefs, splitRefs, suggestBooks } from '../shared/bible'
-import { topicMeta, topicTitle } from './TopicCard'
+import { topicDetails, topicTitle, groupLabel } from './TopicCard'
 
 export function TopicEditor(props: {
   topic: TopicDTO
@@ -12,7 +12,7 @@ export function TopicEditor(props: {
   onSaved: (t: TopicDTO | undefined, msg: string, kind: 'ok' | 'warn') => void
   onReleased: (t: TopicDTO | undefined) => void
   onError: (e: unknown) => void
-  savedText: (saved: 'excel' | 'pending', ok: string) => string
+  savedText: (saved: 'sheet' | 'pending', ok: string) => string
 }) {
   const { topic: t, state: s, me } = props
   const done = !!t.refs
@@ -73,7 +73,7 @@ export function TopicEditor(props: {
     setBusy(true)
     try {
       const r = await api.finish(t.key, me, refs)
-      props.onSaved(r.topic, props.savedText(r.saved, done ? 'Änderungen in der Excel-Tabelle gespeichert' : 'Fertig! Bibelstellen in die Excel-Tabelle eingetragen'), r.saved === 'excel' ? 'ok' : 'warn')
+      props.onSaved(r.topic, props.savedText(r.saved, done ? 'Änderungen in der Tabelle gespeichert' : 'Fertig! Bibelstellen in die Tabelle eingetragen'), r.saved === 'sheet' ? 'ok' : 'warn')
       setConfirm(null)
       props.onBack()
     } catch (e) {
@@ -105,22 +105,26 @@ export function TopicEditor(props: {
         <div className="brand">
           <div>
             <h1 className="clamp">{topicTitle(t, s)}</h1>
-            <small>{done ? '✓ fertig' : 'in Arbeit'}{t.pending ? ' · ⏳ wird nachgetragen' : ''}</small>
+            <small>
+              {groupLabel(t, s) ? groupLabel(t, s) + ' · ' : ''}
+              {done ? '✓ fertig' : 'in Arbeit'}
+              {t.pending ? ' · ⏳ wird nachgetragen' : ''}
+            </small>
           </div>
         </div>
       </header>
 
       <main className="list">
         <dl className="details">
-          {topicMeta(t, s).map((m) => (
-            <div key={m.i}>
+          {topicDetails(t, s).map((m) => (
+            <div key={m.id}>
               <dt>{m.label}</dt>
               <dd>{m.value}</dd>
             </div>
           ))}
         </dl>
 
-        <h2>Bibelstellen</h2>
+        <h2>{s.refsHeader.replace(/\s*\(.*\)\s*$/, '') || 'Bibelstellen'}</h2>
         {mine ? (
           <>
             <p className="hint">
@@ -219,7 +223,7 @@ export function TopicEditor(props: {
             <div className="actions">
               {(!done || changed) && (
                 <button className="primary wide" disabled={!refs.length || busy} onClick={() => setConfirm('finish')}>
-                  {done ? 'Änderungen speichern' : '✓ Abschließen & in Excel eintragen'}
+                  {done ? 'Änderungen speichern' : '✓ Abschließen & in Tabelle eintragen'}
                 </button>
               )}
               {!done && (
@@ -240,7 +244,7 @@ export function TopicEditor(props: {
             {confirm === 'finish' ? (
               <>
                 <h2>{done ? 'Änderungen speichern?' : 'Abschließen?'}</h2>
-                <p className="muted">Das wird in Spalte H der Excel-Tabelle eingetragen:</p>
+                <p className="muted">Das wird in Spalte H der Tabelle eingetragen:</p>
                 <p className="excel-preview">{joinRefs(refs)}</p>
                 <div className="row">
                   <button disabled={busy} onClick={() => setConfirm(null)}>

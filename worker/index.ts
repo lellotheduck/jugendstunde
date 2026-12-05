@@ -4,11 +4,12 @@
  */
 import type { Env } from './env'
 import { names } from './env'
-import { readSheet, writeCells, type CellUpdate } from './xlsx'
-import { extractTopics, sameName, NAME_COL, REFS_COL, type Topic, type TopicTable } from './topics'
-import { oneDrive, devStore, isConnected, SetupError, exchangeToken, authBase, redirectUri, SCOPES, type FileStore } from './onedrive'
+import type { CellUpdate } from './xlsx'
+import { extractTopics, sameName, NAME_COL, REFS_COL, INFO_COLS, EXTRA_FROM, type Topic, type TopicTable } from './topics'
+import { SetupError, exchangeToken, authBase, redirectUri, SCOPES } from './onedrive'
+import { backend, backendKind, type Backend } from './backends'
 import { parseRefs, joinRefs } from '../src/shared/bible'
-import type { StateDTO, TopicDTO, SaveResult } from '../src/shared/api'
+import type { StateDTO, TopicDTO, SaveResult, ColumnDTO } from '../src/shared/api'
 
 class HttpError extends Error {
   constructor(
@@ -22,11 +23,18 @@ class HttpError extends Error {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
 
-const store = (env: Env): FileStore => (env.DEV_MODE === '1' ? devStore(env) : oneDrive(env))
+async function isConnected(env: Env) {
+  const kind = backendKind(env)
+  if (kind === 'google') return !!env.GOOGLE_TOKEN
+  if (kind === 'dev') return true
+  return !!(await env.DATA.get('ms:refresh'))
+}
 
 interface Pending {
   name?: string
   refs?: string
+  /** neues Thema (A–F), noch nicht in der Tabelle */
+  add?: string[]
   ts: number
 }
 
@@ -46,21 +54,41 @@ async function listValues<T>(env: Env, prefix: string): Promise<Map<string, T>> 
   return out
 }
 
-function titleColumn(t: TopicTable): number {
-  const byHeader = t.headers.slice(0, 6).findIndex((h) => /thema|titel|predigt|inhalt/i.test(h))
-  if (byHeader >= 0) return byHeader
-  let best = 0
-  let bestLen = -1
-  for (let c = 0; c < 6; c++) {
-    const vals = t.topics.map((x) => x.cells[c]).filter(Boolean)
-    const textual = vals.filter((v) => !/^[\d.,:\-\s]+$/.test(v))
-    const len = textual.length ? textual.reduce((s, v) => s + v.length, 0) / t.topics.length : 0
-    if (len > bestLen) {
-      best = c
-      bestLen = len
+function layout(t: TopicTable) {
+  const h = t.headers.slice(0, INFO_COLS)
+  let titleCol = h.findIndex((x) => /them|titel|predigt|inhalt/i.test(x) && !/art$/i.test(x))
+  if (titleCol < 0) {
+    let bestLen = -1
+    for (let c = 0; c < INFO_COLS; c++) {
+      const vals = t.topics.map((x) => x.cells[c]).filter((v) => v && !/^[\d.,:\-\s]+$/.test(v))
+      const len = vals.reduce((s, v) => s + v.length, 0) / Math.max(1, t.topics.length)
+      if (len > bestLen) [titleCol, bestLen] = [c, len]
     }
   }
-  return best
+  const dateCol = t.colKinds.findIndex((k) => k === 'date')
+  // gruppieren nach Datum und (falls vorhanden) der Art der Jugendstunde
+  const artCol = h.findIndex((x, i) => i !== titleCol && /art\b|art$|reihe|anlass/i.test(x))
+  const groupCols = [dateCol, artCol].filter((c) => c >= 0)
+  // Ersatztitel, wenn der Thementitel leer ist: z. B. "Einleitung – Funk Ben-Luca"
+  let fallbackCols = h
+    .map((x, i) => (i !== titleCol && !groupCols.includes(i) && /bezeichnung|name|redner|sprecher|beitrag/i.test(x) && !/datei/i.test(x) ? i : -1))
+    .filter((i) => i >= 0)
+  if (!fallbackCols.length) fallbackCols = h.map((_, i) => i).filter((i) => i !== titleCol && !groupCols.includes(i)).slice(0, 2)
+  return { titleCol, groupCols, fallbackCols }
+}
+
+function columns(t: TopicTable): ColumnDTO[] {
+  return Array.from({ length: INFO_COLS }, (_, i) => {
+    const vals = t.topics.map((x) => x.cells[i]).filter(Boolean)
+    const distinct = [...new Set(vals)]
+    const kind = t.colKinds[i] === 'date' ? 'date' : t.colKinds[i] === 'number' ? 'number' : 'text'
+    return {
+      label: t.headers[i] || String.fromCharCode(65 + i),
+      kind,
+      options: kind === 'text' && distinct.length <= 25 && distinct.length <= vals.length / 2 ? distinct.sort((a, b) => a.localeCompare(b, 'de')) : [],
+      last: vals[vals.length - 1] ?? '',
+    }
+  })
 }
 
 function toDTO(t: Topic, p?: Pending, draft?: string[]): TopicDTO {
@@ -68,6 +96,7 @@ function toDTO(t: Topic, p?: Pending, draft?: string[]): TopicDTO {
     key: t.key,
     row: t.row,
     cells: t.cells,
+    extra: t.extra,
     name: p?.name ?? t.name,
     refs: p?.refs ?? t.refs,
     pending: !!p,
@@ -75,74 +104,110 @@ function toDTO(t: Topic, p?: Pending, draft?: string[]): TopicDTO {
   }
 }
 
-async function load(env: Env) {
-  const { bytes, etag } = await store(env).load()
-  const sheet = readSheet(bytes, env.SHEET_NAME)
-  return { bytes, etag, sheet, table: extractTopics(sheet) }
+async function load(env: Env, be: Backend = backend(env)) {
+  const { sheet, rows, version } = await be.load()
+  return { be, version, table: extractTopics(sheet, rows) }
 }
 
+/** neues Thema als Zeile (nur für die Anzeige, solange es noch aussteht) */
+const pendingTopic = (key: string, cells: string[], row: number): Topic => ({ key, row, cells, extra: [], name: '', refs: '' })
+
 /**
- * Änderungen (und alles, was noch aussteht) in die Excel-Datei schreiben.
+ * Änderungen (und alles, was noch aussteht) in die Tabelle schreiben.
  * check() prüft vor dem Schreiben gegen den frischen Stand (z. B. "schon vergeben").
  */
 async function applyChanges(
   env: Env,
   changes: Map<string, Pending>,
   check?: (table: TopicTable, pending: Map<string, Pending>) => void,
-): Promise<{ saved: 'excel' | 'pending'; table: TopicTable; pending: Map<string, Pending> }> {
+): Promise<{ saved: 'sheet' | 'pending'; table: TopicTable; pending: Map<string, Pending> }> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const pending = await listValues<Pending>(env, 'pending:')
-    const { bytes, etag, sheet, table } = await load(env)
+    const { be, version, table } = await load(env)
     check?.(table, pending)
     const all = new Map(pending)
     for (const [k, v] of changes) all.set(k, { ...all.get(k), ...v })
     const updates: CellUpdate[] = []
-    const gone: string[] = []
+    const done: string[] = []
+    let nextRow = table.nextRow
+    const added: Topic[] = []
     for (const [key, p] of all) {
-      const t = table.topics.find((x) => x.key === key)
+      let t = table.topics.find((x) => x.key === key)
+      if (!t && p.add) {
+        // neues Thema unten anhängen
+        const row = nextRow++
+        p.add.forEach((value, col) => {
+          if (!value) return
+          const type = table.colKinds[col] === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? 'date' : table.colKinds[col] === 'number' ? 'number' : 'text'
+          updates.push({ row, col, value, type, check: col === 0 ? Array(INFO_COLS).fill('') : undefined })
+        })
+        t = pendingTopic(key, p.add.map((v, i) => (table.colKinds[i] === 'date' ? isoToDe(v) : v)), row)
+        added.push(t)
+      }
       if (!t) {
-        gone.push(key) // Zeile gibt es nicht mehr (in Excel gelöscht/geändert)
+        done.push(key) // Zeile gibt es nicht mehr (in der Tabelle gelöscht/geändert)
         continue
       }
-      if (p.name !== undefined && p.name !== t.name) updates.push({ row: t.row, col: NAME_COL, value: p.name })
-      if (p.refs !== undefined && p.refs !== t.refs) updates.push({ row: t.row, col: REFS_COL, value: p.refs })
+      const check = p.add ? undefined : t.cells
+      if (p.name !== undefined && p.name !== t.name) updates.push({ row: t.row, col: NAME_COL, value: p.name, check })
+      if (p.refs !== undefined && p.refs !== t.refs) updates.push({ row: t.row, col: REFS_COL, value: p.refs, check })
     }
     let result: 'ok' | 'conflict' | 'locked' = 'ok'
-    if (updates.length) result = await store(env).save(writeCells(bytes, sheet.path, updates), etag)
+    if (updates.length) result = await be.write(updates, version)
     if (result === 'conflict') continue
     if (result === 'locked') {
       for (const [k, v] of changes) await env.DATA.put('pending:' + k, JSON.stringify({ ...pending.get(k), ...v, ts: Date.now() }))
-      return { saved: 'pending', table, pending: await listValues<Pending>(env, 'pending:') }
+      const fresh = { ...table, topics: [...table.topics, ...added] }
+      return { saved: 'pending', table: fresh, pending: await listValues<Pending>(env, 'pending:') }
     }
-    for (const k of [...pending.keys(), ...gone]) await env.DATA.delete('pending:' + k)
+    for (const k of [...pending.keys(), ...done]) await env.DATA.delete('pending:' + k)
     // neuen Stand zurückgeben
-    const fresh = table.topics.map((t) => {
+    const fresh = [...table.topics, ...added].map((t) => {
       const p = all.get(t.key)
       return p ? { ...t, name: p.name ?? t.name, refs: p.refs ?? t.refs } : t
     })
-    return { saved: 'excel', table: { ...table, topics: fresh }, pending: new Map() }
+    return { saved: 'sheet', table: { ...table, topics: fresh }, pending: new Map() }
   }
-  throw new HttpError(409, 'Die Excel-Datei wurde gerade mehrfach gleichzeitig geändert. Bitte noch einmal versuchen.')
+  throw new HttpError(409, 'Die Tabelle wurde gerade mehrfach gleichzeitig geändert. Bitte noch einmal versuchen.')
+}
+
+const isoToDe = (v: string) => {
+  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : v
 }
 
 async function getState(env: Env): Promise<StateDTO> {
-  const base = { headers: [], titleCol: 0, names: names(env), topics: [] }
-  if (!(await isConnected(env))) return { ...base, connected: false, setupMessage: 'Die App ist noch nicht mit OneDrive verbunden.' }
+  const base = { columns: [], extraHeaders: [], nameHeader: '', refsHeader: '', titleCol: 0, fallbackCols: [], groupCols: [], names: names(env), topics: [] }
+  if (!(await isConnected(env)))
+    return {
+      ...base,
+      connected: false,
+      setupMessage: backendKind(env) === 'google' ? 'In Cloudflare fehlt noch GOOGLE_TOKEN.' : 'Die App ist noch nicht mit der Tabelle verbunden.',
+    }
   const [{ table }, pending, drafts] = await Promise.all([load(env), listValues<Pending>(env, 'pending:'), listValues<string[]>(env, 'draft:')])
+  const topics = table.topics.map((t) => toDTO(t, pending.get(t.key), drafts.get(t.key)))
+  // neue Themen, die noch nicht in der Tabelle stehen
+  let row = table.nextRow
+  for (const [key, p] of pending)
+    if (p.add && !table.topics.some((t) => t.key === key)) topics.push(toDTO(pendingTopic(key, p.add.map(isoToDe), row++), p))
   return {
     connected: true,
+    backend: backendKind(env),
     sheet: table.sheet,
-    headers: table.headers,
-    titleCol: titleColumn(table),
+    columns: columns(table),
+    extraHeaders: table.headers.slice(EXTRA_FROM),
+    nameHeader: table.headers[NAME_COL] || 'Nachgehört von',
+    refsHeader: table.headers[REFS_COL] || 'Bibelstellen',
+    ...layout(table),
     names: names(env),
-    topics: table.topics.map((t) => toDTO(t, pending.get(t.key), drafts.get(t.key))),
+    topics,
   }
 }
 
 function effective(table: TopicTable, pending: Map<string, Pending>, key: string) {
-  const t = table.topics.find((x) => x.key === key)
-  if (!t) throw new HttpError(404, 'Dieses Thema gibt es in der Excel-Tabelle nicht mehr. Bitte Liste neu laden.')
   const p = pending.get(key)
+  const t = table.topics.find((x) => x.key === key) ?? (p?.add ? pendingTopic(key, p.add, 0) : undefined)
+  if (!t) throw new HttpError(404, 'Dieses Thema gibt es in der Tabelle nicht mehr. Bitte Liste neu laden.')
   return { ...t, name: p?.name ?? t.name, refs: p?.refs ?? t.refs }
 }
 
@@ -162,11 +227,23 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
   }
 
   if (request.method !== 'POST') throw new HttpError(404, 'Unbekannte Anfrage')
-  const body = (await request.json()) as { key?: string; name?: string; refs?: string[] }
-  const key = String(body.key ?? '')
+  const body = (await request.json()) as { key?: string; name?: string; refs?: string[]; cells?: string[] }
   const name = known.find((n) => sameName(n, String(body.name ?? '')))
-  if (!key) throw new HttpError(400, 'Thema fehlt')
   if (!name) throw new HttpError(400, 'Unbekannter Name')
+
+  if (path === '/api/add') {
+    const cells = Array.from({ length: INFO_COLS }, (_, i) => String(body.cells?.[i] ?? '').trim().slice(0, 500))
+    if (!cells.some(Boolean)) throw new HttpError(400, 'Bitte mindestens ein Feld ausfüllen.')
+    const key = 'neu-' + crypto.randomUUID().slice(0, 8)
+    const r = await applyChanges(env, new Map([[key, { add: cells, ts: Date.now() }]]))
+    // nach dem Speichern hat das Thema seinen festen Schlüssel aus A–F
+    const t = r.table.topics.find((x) => x.key === key)
+    const fresh = r.saved === 'sheet' ? (await load(env)).table.topics.find((x) => x.row === t?.row) : t
+    return json({ ok: true, saved: r.saved, topic: fresh && toDTO(fresh, r.pending.get(fresh.key)) } satisfies SaveResult)
+  }
+
+  const key = String(body.key ?? '')
+  if (!key) throw new HttpError(400, 'Thema fehlt')
 
   const reply = async (r: Awaited<ReturnType<typeof applyChanges>>) => {
     const t = r.table.topics.find((x) => x.key === key)

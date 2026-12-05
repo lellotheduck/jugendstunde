@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, codeStore } from './api'
 import type { StateDTO, TopicDTO } from './shared/api'
 import { TopicEditor } from './components/TopicEditor'
-import { TopicCard, topicTitle } from './components/TopicCard'
+import { TopicCard, topicTitle, Grouped } from './components/TopicCard'
+import { AddTopic } from './components/AddTopic'
 
 type Tab = 'open' | 'mine' | 'all'
 
@@ -27,6 +28,7 @@ export default function App() {
   const [toast, setToast] = useState<Toast | null>(null)
   const [choosingName, setChoosingName] = useState(false)
   const [personFilter, setPersonFilter] = useState('')
+  const [adding, setAdding] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -63,8 +65,8 @@ export default function App() {
     if (e instanceof ApiError && (e.status === 409 || e.status === 404)) load()
   }
 
-  const savedText = (saved: 'excel' | 'pending', ok: string) =>
-    saved === 'excel' ? ok : `${ok} – die Excel-Datei ist gerade in Benutzung, der Eintrag wird automatisch nachgetragen.`
+  const savedText = (saved: 'sheet' | 'pending', ok: string) =>
+    saved === 'sheet' ? ok : `${ok} – die Tabelle ist gerade in Benutzung, der Eintrag wird automatisch nachgetragen.`
 
   const claim = async (t: TopicDTO) => {
     setBusy(t.key)
@@ -74,7 +76,7 @@ export default function App() {
       setOpenKey(null)
       setToast({
         text: savedText(r.saved, `„${topicTitle(t, state!)}“ gehört jetzt zu deinen Themen`),
-        kind: r.saved === 'excel' ? 'ok' : 'warn',
+        kind: r.saved === 'sheet' ? 'ok' : 'warn',
         action: { label: 'Öffnen', run: () => setEditKey(t.key) },
       })
     } catch (e) {
@@ -86,8 +88,8 @@ export default function App() {
 
   const topics = state?.topics ?? []
   const q = query.trim().toLowerCase()
-  const match = (t: TopicDTO) => !q || [...t.cells, t.name, t.refs].some((c) => c.toLowerCase().includes(q))
-  const open = useMemo(() => topics.filter((t) => !t.name), [topics])
+  const match = (t: TopicDTO) => !q || [...t.cells, ...t.extra, t.name, t.refs].some((c) => c.toLowerCase().includes(q))
+  const open = useMemo(() => topics.filter((t) => !t.name && !t.refs), [topics])
   const mine = useMemo(() => topics.filter((t) => me && sameName(t.name, me)), [topics, me])
   const mineOpen = mine.filter((t) => !t.refs)
   const mineDone = mine.filter((t) => t.refs)
@@ -144,7 +146,7 @@ export default function App() {
       />
     )
 
-  const people = [...new Set(topics.map((t) => t.name).filter(Boolean))].sort()
+  const people = [...new Set(topics.map((t) => t.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'))
   const allList = topics.filter((t) => (!personFilter ? true : personFilter === '-' ? !t.name : sameName(t.name, personFilter)))
 
   return (
@@ -171,8 +173,7 @@ export default function App() {
         <div className="notice warn">
           <b>{state.setupMessage}</b>
           <p>
-            Wer die Excel-Datei in seinem OneDrive hat, öffnet einmal <a href="/auth/login">/auth/login</a> und meldet sich bei
-            Microsoft an (Anleitung im README).
+            Die Einrichtung ist noch nicht abgeschlossen – Anleitung im README (Google Tabelle verbinden).
           </p>
         </div>
       )}
@@ -206,7 +207,7 @@ export default function App() {
         {state?.connected && tab === 'open' && (
           <>
             <p className="hint">Tippe auf ein Thema, das du nachhören möchtest.</p>
-            {open.filter(match).map((t) => (
+            <Grouped topics={open.filter(match)} state={state} render={(t) => (
               <TopicCard
                 key={t.key}
                 topic={t}
@@ -218,8 +219,11 @@ export default function App() {
                   {busy === t.key ? 'Wird eingetragen …' : '🎧 Ich höre das nach'}
                 </button>
               </TopicCard>
-            ))}
+            )} />
             {!open.length && <p className="empty">🎉 Alle Themen sind vergeben.</p>}
+            <button className="wide subtle add-btn" onClick={() => setAdding(true)}>
+              ＋ Thema hinzufügen
+            </button>
             {!!open.length && !open.filter(match).length && <p className="empty">Nichts gefunden.</p>}
           </>
         )}
@@ -251,13 +255,16 @@ export default function App() {
               <button className={personFilter === '-' ? 'chip on' : 'chip'} onClick={() => setPersonFilter('-')}>
                 Offen
               </button>
+              <button className="chip" onClick={() => setAdding(true)}>
+                ＋ Thema
+              </button>
               {people.map((p) => (
                 <button key={p} className={personFilter === p ? 'chip on' : 'chip'} onClick={() => setPersonFilter(p)}>
                   {p.split(' ')[0]}
                 </button>
               ))}
             </div>
-            {allList.filter(match).map((t) => (
+            <Grouped topics={allList.filter(match)} state={state} render={(t) => (
               <TopicCard
                 key={t.key}
                 topic={t}
@@ -273,10 +280,23 @@ export default function App() {
                   </button>
                 )}
               </TopicCard>
-            ))}
+            )} />
           </>
         )}
       </main>
+
+      {adding && state && (
+        <AddTopic
+          state={state}
+          me={me}
+          onClose={() => setAdding(false)}
+          onAdded={(t, saved) => {
+            if (t) setState((s) => (s ? { ...s, topics: [...s.topics, t] } : s))
+            setToast({ text: savedText(saved, 'Thema hinzugefügt'), kind: saved === 'sheet' ? 'ok' : 'warn' })
+          }}
+          onError={fail}
+        />
+      )}
 
       {toast && (
         <div className={`toast ${toast.kind ?? ''}`} role="status">

@@ -149,6 +149,16 @@ export interface CellUpdate {
   row: number
   col: number
   value: string
+  /** 'date': value als JJJJ-MM-TT, 'number': Zahl, sonst Text */
+  type?: 'text' | 'date' | 'number'
+  /** erwarteter Inhalt von A–F in dieser Zeile (nur für Google; hier sichert das eTag ab) */
+  check?: string[]
+}
+
+/** "JJJJ-MM-TT" → Excel-Datumszahl */
+export const dateSerial = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return Date.UTC(y, m - 1, d) / 86400000 + 25569
 }
 
 /** Zellen setzen (Text, leer = Zelle leeren) und die geänderte Datei zurückgeben */
@@ -204,9 +214,13 @@ export function writeCells(bytes: Uint8Array, sheetPath: string, updates: CellUp
     const s = existing ? attr(existing.xml.slice(0, existing.xml.indexOf('>') + 1), 's') : styleAbove(u.row, u.col)
     const ref = `${colName(u.col)}${u.row}`
     const sAttr = s !== undefined ? ` s="${s}"` : ''
-    const cellXml = u.value
-      ? `<c r="${ref}"${sAttr} t="inlineStr"><is><t xml:space="preserve">${encodeXml(u.value)}</t></is></c>`
-      : `<c r="${ref}"${sAttr}/>`
+    const cellXml = !u.value
+      ? `<c r="${ref}"${sAttr}/>`
+      : u.type === 'date'
+        ? `<c r="${ref}"${sAttr}><v>${dateSerial(u.value)}</v></c>`
+        : u.type === 'number' && Number.isFinite(Number(u.value.replace(',', '.')))
+          ? `<c r="${ref}"${sAttr}><v>${Number(u.value.replace(',', '.'))}</v></c>`
+          : `<c r="${ref}"${sAttr} t="inlineStr"><is><t xml:space="preserve">${encodeXml(u.value)}</t></is></c>`
     if (existing) existing.xml = cellXml
     else {
       row.cells.push({ col: u.col, xml: cellXml })
@@ -228,7 +242,22 @@ export function writeCells(bytes: Uint8Array, sheetPath: string, updates: CellUp
     return `<dimension ref="${c1}${r1}:${colName(endCol)}${endRow}"/>`
   })
 
+  // Excel-Tabellen (Als Tabelle formatiert) um neu angehängte Zeilen erweitern
+  const changed: Record<string, Uint8Array> = { [sheetPath]: strToU8(xml) }
+  for (const name of Object.keys(files)) {
+    if (!/^xl\/tables\/[^/]+\.xml$/.test(name)) continue
+    const t = strFromU8(files[name])
+    const m = t.match(/<table\b[^>]*\sref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/)
+    if (!m) continue
+    let end = Number(m[4])
+    const rowsAdded = [...new Set(updates.map((u) => u.row))].sort((a, b) => a - b)
+    for (const r of rowsAdded) if (r === end + 1) end = r
+    if (end === Number(m[4])) continue
+    const from = `${m[1]}${m[2]}:${m[3]}${m[4]}`
+    changed[name] = strToU8(t.split(`ref="${from}"`).join(`ref="${m[1]}${m[2]}:${m[3]}${end}"`))
+  }
+
   const out: Zippable = {}
-  for (const [name, data] of Object.entries(files)) out[name] = name === sheetPath ? strToU8(xml) : data
+  for (const [name, data] of Object.entries(files)) out[name] = changed[name] ?? data
   return zipSync(out, { level: 6 })
 }
