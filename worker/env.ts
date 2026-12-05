@@ -1,6 +1,8 @@
 export interface Env {
   ASSETS: Fetcher
   DATA: KVNamespace
+  /** Tabelle direkt in Cloudflare (Durable Object) */
+  SHEET: DurableObjectNamespace<import('./sheetStore').SheetStore>
   /** Google Tabelle: Adresse der Web-App aus google/Code.gs (…/exec) */
   GOOGLE_SCRIPT_URL?: string
   /** Passwort, das auch oben im Google-Skript steht */
@@ -21,8 +23,6 @@ export interface Env {
   APP_CODE?: string
   /** feste öffentliche Adresse (für die Anmelde-Rückleitung), sonst die aufgerufene */
   PUBLIC_URL?: string
-  /** "1" = Testmodus ohne Microsoft (Datei im KV) */
-  DEV_MODE?: string
 }
 
 export const DEFAULT_NAMES = [

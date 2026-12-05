@@ -94,22 +94,3 @@ export function oneDrive(env: Env): FileStore {
     },
   }
 }
-
-/** Zum lokalen Ausprobieren ohne Microsoft-Konto: Datei liegt im KV unter "dev:xlsx" */
-export function devStore(env: Env): FileStore {
-  return {
-    async load() {
-      const buf = await env.DATA.get('dev:xlsx', 'arrayBuffer')
-      if (!buf) throw new SetupError('Testmodus: noch keine Excel-Datei hochgeladen (POST /api/dev/upload).')
-      return { bytes: new Uint8Array(buf), etag: (await env.DATA.get('dev:etag')) ?? '0' }
-    },
-    async save(bytes, etag) {
-      if (((await env.DATA.get('dev:etag')) ?? '0') !== etag) return 'conflict'
-      await env.DATA.put('dev:xlsx', bytes)
-      await env.DATA.put('dev:etag', String(Date.now()))
-      return 'ok'
-    },
-  }
-}
-
-

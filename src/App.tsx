@@ -258,6 +258,11 @@ export default function App() {
               <button className="chip" onClick={() => setAdding(true)}>
                 ＋ Thema
               </button>
+              {state.backend !== 'google' && (
+                <a className="chip" href={`/api/export${codeStore.get() ? `?code=${encodeURIComponent(codeStore.get())}` : ''}`} download>
+                  ⬇ Excel herunterladen
+                </a>
+              )}
               {people.map((p) => (
                 <button key={p} className={personFilter === p ? 'chip on' : 'chip'} onClick={() => setPersonFilter(p)}>
                   {p.split(' ')[0]}

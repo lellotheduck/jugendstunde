@@ -150,3 +150,7 @@ dd { margin: 0; word-break: break-word; }
 .card.add label input { color: var(--text); }
 .card.add .row { flex-wrap: wrap; margin-top: 6px; }
 input[type='date'] { min-height: 46px; }
+a.chip {
+  display: inline-flex; align-items: center; min-height: 34px; padding: 5px 12px; border-radius: 999px; font-size: 14px;
+  background: var(--panel2); border: 1px solid var(--line); color: var(--text); text-decoration: none;
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { readSheet, writeCells } from '../worker/xlsx'
 import { extractTopics as fromRows } from '../worker/topics'
-import { googleCell } from '../worker/backends'
+import { googleCell } from '../worker/cells'
 
 const extractTopics = (s: ReturnType<typeof readSheet>) => fromRows(s.name, s.rows)
 

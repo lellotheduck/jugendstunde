@@ -29,7 +29,7 @@ export interface ColumnDTO {
 export interface StateDTO {
   connected: boolean
   setupMessage?: string
-  backend?: 'google' | 'onedrive' | 'dev'
+  backend?: 'google' | 'onedrive' | 'local'
   sheet?: string
   /** A–F */
   columns: ColumnDTO[]

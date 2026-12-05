@@ -6,7 +6,9 @@ import type { Env } from './env'
 import { names } from './env'
 import type { CellUpdate } from './xlsx'
 import { extractTopics, sameName, NAME_COL, REFS_COL, INFO_COLS, EXTRA_FROM, type Topic, type TopicTable } from './topics'
-import { SetupError, exchangeToken, authBase, redirectUri, SCOPES } from './onedrive'
+import { SetupError, exchangeToken, authBase, redirectUri, SCOPES, oneDrive } from './onedrive'
+import { localStore, sheetStub } from './sheetStore'
+import { readSheet } from './xlsx'
 import { backend, backendKind, type Backend } from './backends'
 import { parseRefs, joinRefs } from '../src/shared/bible'
 import type { StateDTO, TopicDTO, SaveResult, ColumnDTO } from '../src/shared/api'
@@ -26,7 +28,7 @@ const json = (data: unknown, status = 200) =>
 async function isConnected(env: Env) {
   const kind = backendKind(env)
   if (kind === 'google') return !!env.GOOGLE_TOKEN
-  if (kind === 'dev') return true
+  if (kind === 'local') return true
   return !!(await env.DATA.get('ms:refresh'))
 }
 
@@ -182,7 +184,7 @@ async function getState(env: Env): Promise<StateDTO> {
     return {
       ...base,
       connected: false,
-      setupMessage: backendKind(env) === 'google' ? 'In Cloudflare fehlt noch GOOGLE_TOKEN.' : 'Die App ist noch nicht mit der Tabelle verbunden.',
+      setupMessage: backendKind(env) === 'google' ? 'In Cloudflare fehlt noch GOOGLE_TOKEN.' : 'Die App ist noch nicht mit OneDrive verbunden (/auth/login).',
     }
   const [{ table }, pending, drafts] = await Promise.all([load(env), listValues<Pending>(env, 'pending:'), listValues<string[]>(env, 'draft:')])
   const topics = table.topics.map((t) => toDTO(t, pending.get(t.key), drafts.get(t.key)))
@@ -212,18 +214,34 @@ function effective(table: TopicTable, pending: Map<string, Pending>, key: string
 }
 
 async function api(request: Request, env: Env, path: string): Promise<Response> {
-  if (env.APP_CODE && request.headers.get('X-App-Code') !== env.APP_CODE) throw new HttpError(401, 'Zugangscode fehlt oder ist falsch.')
+  const code = request.headers.get('X-App-Code') ?? new URL(request.url).searchParams.get('code')
+  if (env.APP_CODE && code !== env.APP_CODE) throw new HttpError(401, 'Zugangscode fehlt oder ist falsch.')
   const known = names(env)
 
   if (path === '/api/state' && request.method === 'GET') return json(await getState(env))
 
-  if (path === '/api/dev/upload' && request.method === 'POST' && env.DEV_MODE === '1') {
-    await env.DATA.put('dev:xlsx', await request.arrayBuffer())
-    await env.DATA.put('dev:etag', String(Date.now()))
-    return json({ ok: true })
+  // Tabelle als Excel-Datei herunterladen
+  if (path === '/api/export' && request.method === 'GET') {
+    const be = backend(env)
+    if (be.kind === 'google') throw new HttpError(400, 'Die Tabelle liegt in Google – dort über Datei → Herunterladen.')
+    const { bytes } = await (be.kind === 'local' ? localStore(env) : oneDrive(env)).load()
+    const today = new Date().toISOString().slice(0, 10)
+    return new Response(bytes, {
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="Jugendstunde_Themen_${today}.xlsx"`,
+        'Cache-Control': 'no-store',
+      },
+    })
   }
-  if (path === '/api/dev/download' && env.DEV_MODE === '1') {
-    return new Response(await env.DATA.get('dev:xlsx', 'arrayBuffer'))
+  // komplette Tabelle ersetzen (nur mit ADMIN_KEY), z. B. für ein neues Jahr:
+  // curl -X POST --data-binary @datei.xlsx "https://…/api/admin/upload?key=ADMIN_KEY"
+  if (path === '/api/admin/upload' && request.method === 'POST') {
+    if (!env.ADMIN_KEY || new URL(request.url).searchParams.get('key') !== env.ADMIN_KEY) throw new HttpError(403, 'Nicht erlaubt')
+    const bytes = new Uint8Array(await request.arrayBuffer())
+    readSheet(bytes, env.SHEET_NAME) // prüfen, ob die Datei lesbar ist
+    await sheetStub(env).replace(bytes)
+    return json({ ok: true })
   }
 
   if (request.method !== 'POST') throw new HttpError(404, 'Unbekannte Anfrage')
@@ -346,6 +364,8 @@ async function auth(request: Request, env: Env, path: string): Promise<Response>
   }
   return page('Nicht gefunden', '', 404)
 }
+
+export { SheetStore } from './sheetStore'
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

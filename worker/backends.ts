@@ -1,31 +1,33 @@
 /**
  * Wo die Tabelle liegt:
+ * - Standard: direkt in Cloudflare (Durable Object, siehe sheetStore.ts) – keine Einrichtung nötig
  * - Google Tabelle (GOOGLE_SCRIPT_URL gesetzt): über das Apps-Script in google/Code.gs
- * - OneDrive-Excel (EXCEL_SHARE_URL + Microsoft-Anmeldung)
- * - Testmodus (DEV_MODE=1): Excel-Datei im KV
+ * - OneDrive-Excel (MS_CLIENT_ID gesetzt + Microsoft-Anmeldung, Datei aus EXCEL_SHARE_URL)
  */
 import type { Env } from './env'
 import { readSheet, writeCells, type Cell, type CellUpdate } from './xlsx'
-import { devStore, oneDrive, SetupError, type FileStore } from './onedrive'
+import { oneDrive, SetupError, type FileStore } from './onedrive'
+import { localStore } from './sheetStore'
+import { googleCell } from './cells'
 
 export type SaveOutcome = 'ok' | 'conflict' | 'locked'
 
 export interface Backend {
-  kind: 'google' | 'onedrive' | 'dev'
+  kind: 'google' | 'onedrive' | 'local'
   load(): Promise<{ sheet: string; rows: Map<number, Cell[]>; version: string }>
   write(updates: CellUpdate[], version: string): Promise<SaveOutcome>
 }
 
 export const backendKind = (env: Env): Backend['kind'] =>
-  env.GOOGLE_SCRIPT_URL ? 'google' : env.DEV_MODE === '1' ? 'dev' : 'onedrive'
+  env.GOOGLE_SCRIPT_URL ? 'google' : env.MS_CLIENT_ID ? 'onedrive' : 'local'
 
 export function backend(env: Env): Backend {
   const kind = backendKind(env)
   if (kind === 'google') return google(env)
-  return xlsx(kind === 'dev' ? devStore(env) : oneDrive(env), env, kind)
+  return xlsx(kind === 'local' ? localStore(env) : oneDrive(env), env, kind)
 }
 
-function xlsx(store: FileStore, env: Env, kind: 'dev' | 'onedrive'): Backend {
+function xlsx(store: FileStore, env: Env, kind: 'local' | 'onedrive'): Backend {
   let cache: { bytes: Uint8Array; path: string } | undefined
   return {
     kind,
@@ -40,21 +42,6 @@ function xlsx(store: FileStore, env: Env, kind: 'dev' | 'onedrive'): Backend {
       return store.save(writeCells(cache.bytes, cache.path, updates), version)
     },
   }
-}
-
-/** Text aus Google (Anzeigewerte) → Zelle mit Art */
-export function googleCell(v: unknown): Cell {
-  const text = String(v ?? '').trim()
-  if (!text) return { text: '', kind: 'empty' }
-  let m = text.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})$/)
-  if (m) {
-    const y = m[3].length === 2 ? '20' + m[3] : m[3]
-    return { text: `${m[1].padStart(2, '0')}.${m[2].padStart(2, '0')}.${y}`, kind: 'date' }
-  }
-  m = text.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (m) return { text: `${m[3]}.${m[2]}.${m[1]}`, kind: 'date' }
-  if (/^-?\d+(?:[.,]\d+)?$/.test(text)) return { text, kind: 'number' }
-  return { text, kind: 'text' }
 }
 
 function google(env: Env): Backend {
